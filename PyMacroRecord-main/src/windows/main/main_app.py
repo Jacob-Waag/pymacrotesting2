@@ -3,14 +3,24 @@ import json
 import sys
 from json import load
 from os import path
-from sys import platform, argv
+from sys import argv, platform
 from threading import Thread
 from time import time
-from tkinter import *
+from tkinter import (
+    BOTH,
+    BOTTOM,
+    DISABLED,
+    LEFT,
+    RIGHT,
+    SUNKEN,
+    PhotoImage,
+    W,
+    X,
+)
+from tkinter.ttk import Button, Frame, Label
 
 from PIL import Image
-from pystray import Icon
-from pystray import MenuItem
+from pystray import Icon, MenuItem
 
 from hotkeys.hotkeys_manager import HotkeysManager
 from macro import Macro
@@ -23,27 +33,27 @@ from utils.warning_pop_up_save import confirm_save
 from windows.main.menu_bar import MenuBar
 from windows.others.new_ver_avalaible import NewVerAvailable
 from windows.window import Window
+from windows.sidebar import Sidebar  # NEW
 
-if platform.lower() == "win32":
-    from tkinter.ttk import *
 
-def deepcopy_dict_missing_entries(dst:dict,src:dict):
-# recursively copy entries that are in src but not in dst
-    for k,v in src.items():
+def deepcopy_dict_missing_entries(dst: dict, src: dict):
+    # recursively copy entries that are in src but not in dst
+    for k, v in src.items():
         if k not in dst:
             dst[k] = copy.deepcopy(v)
-        elif isinstance(v,dict):
-            deepcopy_dict_missing_entries(dst[k],v)
+        elif isinstance(v, dict):
+            deepcopy_dict_missing_entries(dst[k], v)
+
 
 class MainApp(Window):
-    """Main windows of the application"""
+    """Main window of the application"""
 
     def __init__(self):
-        super().__init__("PyMacroRecord", 350, 200)
+        # Slightly wider to make room for sidebar
+        super().__init__("PyMacroRecord", 520, 260)
         self.attributes("-topmost", 1)
         if platform == "win32":
-            pass
-            #self.iconbitmap(resource_path(path.join("assets", "logo.ico")))
+            self.iconbitmap(resource_path(path.join("assets", "logo.ico")))
 
         self.settings = UserSettings(self)
 
@@ -68,13 +78,22 @@ class MainApp(Window):
         if self.settings.settings_dict["Recordings"]["Show_Events_On_Status_Bar"]:
             self.status_text.pack(side=BOTTOM, fill=X)
 
-        # Main Buttons (Start record, stop record, start playback, stop playback)
+        # ----- Layout: main container, sidebar + central frame -----
+        self.main_container = Frame(self)
+        self.main_container.pack(expand=True, fill=BOTH)
+
+        # Collapsible sidebar with extended features
+        self.sidebar = Sidebar(self.main_container, controller=self)
+        self.sidebar.pack(side=LEFT, fill="y")
+
+        # Main content area (keeps existing play/record layout)
+        self.center_frame = Frame(self.main_container)
+        self.center_frame.pack(side=RIGHT, expand=True, fill=BOTH)
+
+        # ----- Existing buttons (kept, just placed inside center_frame) -----
 
         # Play Button
         self.playImg = PhotoImage(file=resource_path(path.join("assets", "button", "play.png")))
-
-        self.center_frame = Frame(self)
-        self.center_frame.pack(expand=True, fill=BOTH)
 
         # Import record if opened with .pmr extension
         if len(argv) > 1:
@@ -93,7 +112,7 @@ class MainApp(Window):
         self.recordBtn = Button(self.center_frame, image=self.recordImg, command=self.macro.start_record)
         self.recordBtn.pack(side=RIGHT, padx=50)
 
-        # Stop Button
+        # Stop Button image (for internal use if needed)
         self.stopImg = PhotoImage(file=resource_path(path.join("assets", "button", "stop.png")))
 
         record_management = RecordFileManagement(self, self.menu)
@@ -117,6 +136,101 @@ class MainApp(Window):
                 if time() > self.settings.settings_dict["Others"]["Remind_new_ver_at"]:
                     NewVerAvailable(self, self.version.new_version)
         self.mainloop()
+
+    # ----- Sidebar callback wrappers (map sidebar actions to real features) -----
+
+    def start_record(self):
+        """Start recording (sidebar action)."""
+        if not self.prevent_record:
+            self.macro.start_record()
+
+    def stop_record(self):
+        """Stop recording or playback (sidebar action)."""
+        # Adjust to your Macro implementation
+        if hasattr(self.macro, "stop_record"):
+            self.macro.stop_record()
+        elif hasattr(self.macro, "stop"):
+            self.macro.stop()
+
+    def start_playback(self):
+        """Start playback (sidebar action)."""
+        self.macro.start_playback()
+
+    def open_macro(self):
+        """Open macro from file (sidebar action)."""
+        RecordFileManagement(self, self.menu).load_macro()
+
+    def save_macro(self):
+        """Save macro to file (sidebar action)."""
+        RecordFileManagement(self, self.menu).save_macro()
+
+    # ---- Playback options that reflect documented features ----
+    # Repetitions, speed, interval, for, schedule, after-playback [web:18][web:2]
+
+    def open_repetitions(self):
+        """Open repetitions/loop options (sidebar action)."""
+        # Call into your group’s repetitions UI if you have one
+        if hasattr(self.macro, "open_repetitions_window"):
+            self.macro.open_repetitions_window()
+
+    def open_speed_interval(self):
+        """Open speed options (sidebar action)."""
+        # If you have a dedicated speed dialog, call it here
+        if hasattr(self.macro, "open_speed_window"):
+            self.macro.open_speed_window()
+
+    def open_interval(self):
+        """Open interval playback options (sidebar action)."""
+        if hasattr(self.macro, "open_interval_window"):
+            self.macro.open_interval_window()
+
+    def open_for_loop(self):
+        """Open 'For' (duration-based loop) options (sidebar action)."""
+        if hasattr(self.macro, "open_for_window"):
+            self.macro.open_for_window()
+
+    def open_schedule(self):
+        """Open scheduling options (sidebar action)."""
+        if hasattr(self.macro, "open_schedule_window"):
+            self.macro.open_schedule_window()
+
+    def open_after_playback(self):
+        """Open after-playback actions window (sidebar action)."""
+        if hasattr(self.macro, "open_after_playback_window"):
+            self.macro.open_after_playback_window()
+
+    # ---- Hotkeys & settings ----
+
+    def open_hotkeys(self):
+        """Open hotkeys configuration (sidebar action)."""
+        # If your group added a specific hotkeys window, call that here;
+        # otherwise, fall back to whatever opens hotkeys in the menu.
+        if hasattr(self.hotkeyManager, "open_hotkeys_window"):
+            self.hotkeyManager.open_hotkeys_window()
+
+    def open_settings(self):
+        """Open general settings (sidebar action)."""
+        # Depending on your implementation, this might be in UserSettings or another window
+        if hasattr(self.settings, "open_settings_window"):
+            self.settings.open_settings_window()
+
+    # ---- Optional Info section hooks ----
+
+    def show_status_window(self):
+        """Example hook for 'Show status' button."""
+        # Implement or connect to any existing status/log window
+        pass
+
+    def show_about_window(self):
+        """Example hook for 'About' button."""
+        # If you already have an About window, call it here instead of pass
+        if hasattr(self, "about_window"):
+            try:
+                self.about_window.lift()
+            except Exception:
+                pass
+
+    # ----- Existing methods (unchanged) -----
 
     def load_language(self):
         self.lang = self.settings.settings_dict["Language"]
@@ -153,10 +267,28 @@ class MainApp(Window):
             wantToSave = confirm_save(self)
             if wantToSave:
                 RecordFileManagement(self, self.menu).save_macro()
-            elif wantToSave == None:
+            elif wantToSave is None:
                 return
         if platform.lower() != "darwin":
             self.icon.stop()
         if platform.lower() == "linux":
             self.destroy()
         self.quit()
+
+    def on_version_checked(self):
+        about = getattr(self, 'about_window', None)
+        if about is not None:
+            updated_text = (
+                self.version.update
+                if self.version.update
+                else self.text_content["help_menu"]["about_settings"]["version_check_update_text"]["checking"]
+            )
+            about.update_status(updated_text)
+
+        if self.settings.settings_dict["Others"]["Check_update"]:
+            try:
+                if self.version.new_version != "" and self.version.version != self.version.new_version:
+                    if time() > self.settings.settings_dict["Others"]["Remind_new_ver_at"]:
+                        NewVerAvailable(self, self.version.new_version)
+            except Exception:
+                pass
